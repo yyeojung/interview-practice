@@ -46,6 +46,11 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 /* 설정 화면 */
 .panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
 .panel h2{font-size:17px;margin:0 0 12px}
+.panel-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.panel-head h2{margin:0}
+.mode-toggle{display:inline-flex;gap:3px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:3px}
+.mode-toggle button{border:0;background:none;color:var(--sub);font-size:13px;font-weight:500;padding:4px 11px;border-radius:6px;cursor:pointer;transition:background .15s,color .15s}
+.mode-toggle button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
 label{display:block;font-size:14px;font-weight:500;margin:12px 0 4px}
 textarea,input[type=text],input[type=number]{width:100%;font:inherit;font-size:15px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 textarea{resize:vertical;min-height:64px}
@@ -121,7 +126,13 @@ textarea{resize:vertical;min-height:64px}
     </div>
 
     <div class="panel" style="margin-top:16px">
-      <h2>질문 목록 <span id="total" class="opt"></span></h2>
+      <div class="panel-head">
+        <h2>질문 목록 <span id="total" class="opt"></span></h2>
+        <div class="mode-toggle" role="group" aria-label="질문 출제 순서">
+          <button type="button" id="mode-seq" aria-pressed="false">순서대로</button>
+          <button type="button" id="mode-rand" aria-pressed="true">랜덤</button>
+        </div>
+      </div>
       <ul class="list" id="list"></ul>
       <div class="form-actions" style="margin-top:16px">
         <button class="btn" id="export">내보내기</button>
@@ -137,12 +148,16 @@ textarea{resize:vertical;min-height:64px}
 <script>
 (function(){
   var KEY='interview-practice-v1';
+  var MODE_KEY='interview-practice-mode-v1';
   var $=function(id){return document.getElementById(id)};
-  var questions=[], order=[], idx=0, editingId=null;
+  var questions=[], order=[], idx=0, editingId=null, isRandom=true;
   var elapsed=0, running=false, tick=null, startedAt=0;
 
   function load(){
-    try{var s=localStorage.getItem(KEY);if(s)questions=JSON.parse(s)||[]}catch(e){}
+    try{
+      var s=localStorage.getItem(KEY);if(s)questions=JSON.parse(s)||[];
+      var m=localStorage.getItem(MODE_KEY);if(m==='sequential')isRandom=false;
+    }catch(e){}
     if(!questions.length){
       questions=[
         {id:uid(),q:'간단히 자기소개를 해 주세요.',a:'이름, 경력 요약, 지원 동기 순서로 1분 이내.'},
@@ -150,13 +165,23 @@ textarea{resize:vertical;min-height:64px}
         {id:uid(),q:'본인의 강점과 보완할 점을 말씀해 주세요.',a:''}
       ];
     }
+    updateModeUI();
   }
   function save(){try{localStorage.setItem(KEY,JSON.stringify(questions))}catch(e){}}
+  function saveMode(){try{localStorage.setItem(MODE_KEY,isRandom?'random':'sequential')}catch(e){}}
   function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
 
-  function shuffle(){
+  function updateModeUI(){
+    $('mode-seq').setAttribute('aria-pressed',!isRandom);
+    $('mode-rand').setAttribute('aria-pressed',isRandom);
+    $('reshuffle').classList.toggle('hidden',!isRandom);
+  }
+
+  function buildOrder(){
     order=questions.map(function(_,i){return i});
-    for(var i=order.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=order[i];order[i]=order[j];order[j]=t}
+    if(isRandom){
+      for(var i=order.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=order[i];order[i]=order[j];order[j]=t}
+    }
     idx=0;
   }
 
@@ -177,7 +202,7 @@ textarea{resize:vertical;min-height:64px}
     $('empty').classList.toggle('hidden',has);
     $('stage-wrap').classList.toggle('hidden',!has);
     if(!has)return;
-    if(order.length!==questions.length)shuffle();
+    if(order.length!==questions.length)buildOrder();
     var item=questions[order[idx]];
     $('count').textContent='('+(idx+1)+'/'+order.length+')';
     $('question').textContent=item.q;
@@ -199,8 +224,18 @@ textarea{resize:vertical;min-height:64px}
     var a=$('answer'),hide=!a.classList.contains('hidden');
     a.classList.toggle('hidden',hide);$('hint').textContent=hide?'힌트':'힌트 닫기';
   };
-  $('reshuffle').onclick=function(){shuffle();render()};
+  $('reshuffle').onclick=function(){buildOrder();render()};
   $('go-setup').onclick=function(){show('setup')};
+
+  $('mode-seq').onclick=function(){
+    if(!isRandom)return;
+    isRandom=false;saveMode();updateModeUI();buildOrder();
+  };
+  $('mode-rand').onclick=function(){
+    if(isRandom)return;
+    isRandom=true;saveMode();updateModeUI();buildOrder();
+  };
+
   document.addEventListener('keydown',function(e){
     if($('view-practice').classList.contains('hidden'))return;
     var tag=document.activeElement&&document.activeElement.tagName;
@@ -216,7 +251,7 @@ textarea{resize:vertical;min-height:64px}
     $('view-setup').classList.toggle('hidden',p);
     $('tab-practice').setAttribute('aria-selected',p);
     $('tab-setup').setAttribute('aria-selected',!p);
-    if(p){stopTimer();if(order.length!==questions.length)shuffle();render()}else{stopTimer();renderList()}
+    if(p){stopTimer();if(order.length!==questions.length)buildOrder();render()}else{stopTimer();renderList()}
   }
   $('tab-practice').onclick=function(){show('practice')};
   $('tab-setup').onclick=function(){show('setup')};
@@ -293,7 +328,7 @@ textarea{resize:vertical;min-height:64px}
     r.readAsText(f);
   };
 
-  load();shuffle();render();
+  load();buildOrder();render();
 })();
 </script>
 </body>
